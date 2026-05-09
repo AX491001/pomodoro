@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>番茄钟 - Pomodoro</title>
+<style>
+/* ========== 全局重置 ========== */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ========== 页面背景：浅色暖调，居中布局 ========== */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: #FFF3ED;             /* 暖桃色浅背景 —— 取自图片主色调的淡化版本 */
+  color: #3D2E24;                  /* 暖棕色文字 */
+  display: flex;
+  justify-content: center;         /* 水平居中 */
+  align-items: center;             /* 垂直居中 */
+  min-height: 100vh;
+  user-select: none;               /* 禁止选中文字 */
+  -webkit-user-select: none;
+}
+
+/* ========== 主容器卡片 ========== */
+.container {
+  width: 420px;
+  padding: 40px 32px;
+  background: #FFFFFF;             /* 白色卡片 */
+  border-radius: 24px;             /* 大圆角 */
+  box-shadow: 0 20px 60px rgba(254, 174, 113, 0.15);  /* 柔和暖色阴影 */
+  text-align: center;
+}
+
+h1 {
+  font-size: 24px;
+  color: #FEAE71;                  /* 桃橙色标题 —— 图片主色调 */
+  margin-bottom: 24px;
+  letter-spacing: 2px;
+}
+
+/* ========== 模式切换标签栏（工作/短休/长休） ========== */
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 32px;
+  background: #FFE8DA;             /* 浅桃色标签栏底色 */
+  border-radius: 12px;
+  padding: 4px;                    /* 内边距让标签不贴边 */
+}
+
+.tab {
+  flex: 1;                         /* 三个标签等宽 */
+  padding: 10px 0;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #B8A094;                  /* 未激活：暖灰色 */
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.3s;            /* 切换动画 */
+}
+
+/* 当前激活的标签：桃橙色高亮 */
+.tab.active {
+  background: #FEAE71;             /* 桃橙色 —— 图片主色调 */
+  color: #fff;
+  font-weight: 600;
+}
+
+.tab:hover:not(.active) {
+  color: #8B6E5A;                  /* 悬停稍深 */
+}
+
+/* ========== 圆形进度环区域 ========== */
+.timer-wrapper {
+  position: relative;              /* 让内部文字可以绝对定位覆盖在 SVG 上 */
+  width: 260px;
+  height: 260px;
+  margin: 0 auto 28px;
+}
+
+/* SVG 旋转 -90 度，让进度从 12 点钟方向开始 */
+svg {
+  transform: rotate(-90deg);
+}
+
+/* 背景圆环（底色轨道） */
+.bg-circle {
+  fill: none;                      /* 不填充内部 */
+  stroke: #FFE8DA;                 /* 浅桃色轨道 */
+  stroke-width: 8;
+}
+
+/* 前景圆环（进度条） */
+.progress-circle {
+  fill: none;
+  stroke: #FEAE71;                 /* 桃橙色进度条 */
+  stroke-width: 8;
+  stroke-linecap: round;           /* 圆头端点 */
+  transition: stroke-dashoffset 0.3s linear;  /* 进度变化动画 */
+}
+
+/* 圆环中央的倒计时文字 */
+.timer-text {
+  position: absolute;
+  inset: 0;                        /* 填满父容器 */
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+/* 倒计时数字 */
+.time {
+  font-size: 56px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  font-variant-numeric: tabular-nums; /* 等宽数字，防止跳动 */
+  color: #3D2E24;                  /* 暖棕色 */
+}
+
+/* 模式标签（工作/短休/长休） */
+.label {
+  font-size: 14px;
+  color: #B8A094;                  /* 暖灰色 */
+  margin-top: 4px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+/* ========== 控制按钮 ========== */
+.controls {
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* 通用圆形按钮样式（重置、跳过）—— 颜色由 JS 根据模式动态控制 */
+.btn {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid #FEAE71;
+  background: transparent;
+  color: #FEAE71;
+  font-size: 20px;
+  cursor: pointer;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn:hover {
+  background: #FEAE71;
+  color: #fff;
+  transform: scale(1.05);          /* 悬停微微放大 */
+}
+
+/* 中间的开始/暂停按钮，比两侧稍大 */
+.btn-start {
+  width: 64px;
+  height: 64px;
+  font-size: 24px;
+  border: none;
+  background: #FEAE71;             /* 实心桃橙色 */
+  color: #fff;
+}
+
+.btn-start:hover {
+  background: #FF9A5C;             /* 悬停稍深 */
+  transform: scale(1.08);
+}
+
+/* 暂停状态下的按钮样式 */
+.btn-start.paused {
+  background: #FFE8DA;             /* 暂停时变浅 */
+}
+
+/* ========== 任务输入框 ========== */
+.task-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.task-input {
+  flex: 1;
+  padding: 10px 14px;
+  border: 1px solid #FFE8DA;
+  border-radius: 10px;
+  background: #FFF8F5;             /* 极浅暖色背景 */
+  color: #3D2E24;                  /* 暖棕色文字 */
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.3s;
+}
+
+.task-input:focus {
+  border-color: #FEAE71;           /* 聚焦时桃橙色边框高亮 */
+}
+
+.task-input::placeholder {
+  color: #C4B4A8;                  /* 浅暖灰占位符 */
+}
+
+/* ========== 统计数字（今日/总计） ========== */
+.stats {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  margin-bottom: 20px;
+}
+
+.stat {
+  text-align: center;
+}
+
+.stat-value {
+  font-size: 28px;
+  font-weight: 700;
+  color: #FEAE71;                  /* 数字用主题桃橙色 */
+}
+
+.stat-label {
+  font-size: 12px;
+  color: #B8A094;                  /* 暖灰色标签 */
+  margin-top: 2px;
+}
+
+/* ========== 历史记录区域 ========== */
+.history-section {
+  text-align: left;
+  border-top: 1px solid #FFE8DA;   /* 浅桃色顶部分割线 */
+  padding-top: 16px;
+}
+
+.history-title {
+  font-size: 13px;
+  color: #B8A094;                  /* 暖灰色标题 */
+  margin-bottom: 8px;
+}
+
+.history-list {
+  list-style: none;
+  max-height: 120px;               /* 限制高度，超出可滚动 */
+  overflow-y: auto;
+}
+
+/* 自定义滚动条 */
+.history-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.history-list::-webkit-scrollbar-thumb {
+  background: #FFE8DA;
+  border-radius: 2px;
+}
+
+.history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 13px;
+  color: #6B5E53;                  /* 暖棕色文字 */
+  border-bottom: 1px solid #FFE8DA;
+}
+
+.history-item .check {
+  color: #7BC8A4;                  /* 柔和绿色对勾 */
+}
+
+.history-item .time {
+  font-size: 11px;
+  color: #C4B4A8;                  /* 浅暖灰色时间 */
+  margin-left: auto;               /* 时间推到最右侧 */
+}
+
+/* ========== 设置按钮 ========== */
+.settings-toggle {
+  background: none;
+  border: none;
+  color: #C4B4A8;                  /* 浅暖灰色图标 */
+  font-size: 18px;
+  cursor: pointer;
+  padding: 4px 8px;
+  margin-top: 12px;
+  transition: color 0.3s;
+}
+
+.settings-toggle:hover {
+  color: #FEAE71;                  /* 悬停变桃橙色 */
+}
+
+/* ========== 设置面板（默认隐藏） ========== */
+.settings-panel {
+  display: none;                   /* 默认不显示 */
+  margin-top: 16px;
+  padding: 16px;
+  background: #FFF8F5;             /* 极浅暖色面板背景 */
+  border-radius: 12px;
+  text-align: left;
+}
+
+/* 点击设置按钮后添加 .show 展开面板 */
+.settings-panel.show {
+  display: block;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;  /* 标签和输入框两端对齐 */
+  margin-bottom: 10px;
+}
+
+.setting-row:last-child {
+  margin-bottom: 0;
+}
+
+.setting-label {
+  font-size: 13px;
+  color: #8B6E5A;                  /* 暖棕色标签 */
+}
+
+.setting-input {
+  width: 64px;
+  padding: 6px 8px;
+  border: 1px solid #FFE8DA;
+  border-radius: 6px;
+  background: #FFFFFF;
+  color: #3D2E24;
+  font-size: 13px;
+  text-align: center;
+  outline: none;
+}
+
+.setting-input:focus {
+  border-color: #FEAE71;           /* 聚焦时桃橙色边框 */
+}
+
+/* ========== 通知权限提示 ========== */
+.notify-hint {
+  display: none;
+  font-size: 12px;
+  color: #FEAE71;                  /* 桃橙色提示 */
+  margin-top: 12px;
+  cursor: pointer;
+}
+
+.notify-hint.show {
+  display: block;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>🍅 番茄钟</h1>
+
+  <!-- ===== 模式切换标签：点击可以在工作/短休/长休之间切换 ===== -->
+  <div class="tabs">
+    <button class="tab active" data-mode="work">工作</button>
+    <button class="tab" data-mode="shortBreak">短休</button>
+    <button class="tab" data-mode="longBreak">长休</button>
+  </div>
+
+  <!-- ===== 圆形倒计时区域 ===== -->
+  <div class="timer-wrapper">
+    <!-- SVG 画布 260x260，圆心 (130,130)，半径 120 -->
+    <!-- stroke-dasharray: 圆周长 2*PI*120 ≈ 753.98 -->
+    <!-- stroke-dashoffset: 控制进度条长度，0=满，753.98=空 -->
+    <svg width="260" height="260" viewBox="0 0 260 260">
+      <circle class="bg-circle" cx="130" cy="130" r="120"/>
+      <circle class="progress-circle" id="progressCircle" cx="130" cy="130" r="120"
+              stroke-dasharray="753.98" stroke-dashoffset="0"/>
+    </svg>
+    <!-- 圆环中央的倒计时数字和模式标签 -->
+    <div class="timer-text">
+      <div class="time" id="timerDisplay">25:00</div>
+      <div class="label" id="modeLabel">工作</div>
+    </div>
+  </div>
+
+  <!-- ===== 控制按钮：重置 / 开始暂停 / 跳过 ===== -->
+  <div class="controls">
+    <button class="btn" id="btnReset" title="重置">↺</button>
+    <button class="btn btn-start" id="btnStart" title="开始">▶</button>
+    <button class="btn" id="btnSkip" title="跳过">⏭</button>
+  </div>
+
+  <!-- ===== 任务输入：记录当前在做什么 ===== -->
+  <div class="task-row">
+    <input class="task-input" id="taskInput" placeholder="当前在做什么？" maxlength="50">
+  </div>
+
+  <!-- ===== 统计数据 ===== -->
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-value" id="todayCount">0</div>
+      <div class="stat-label">今日番茄</div>
+    </div>
+    <div class="stat">
+      <div class="stat-value" id="totalCount">0</div>
+      <div class="stat-label">总计番茄</div>
+    </div>
+  </div>
+
+  <!-- ===== 今日完成的历史记录列表 ===== -->
+  <div class="history-section">
+    <div class="history-title">📋 今日完成</div>
+    <ul class="history-list" id="historyList">
+      <li class="history-item" style="color:#666;">还没有完成的番茄</li>
+    </ul>
+  </div>
+
+  <!-- ===== 设置按钮（齿轮图标）和设置面板 ===== -->
+  <button class="settings-toggle" id="btnSettings" title="设置">⚙</button>
+  <div class="settings-panel" id="settingsPanel">
+    <div class="setting-row">
+      <span class="setting-label">工作时长（分）</span>
+      <input class="setting-input" id="setWork" type="number" min="1" max="120" value="25">
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">短休时长（分）</span>
+      <input class="setting-input" id="setShortBreak" type="number" min="1" max="60" value="5">
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">长休时长（分）</span>
+      <input class="setting-input" id="setLongBreak" type="number" min="1" max="60" value="15">
+    </div>
+    <div class="setting-row">
+      <span class="setting-label">长休间隔（番茄）</span>
+      <input class="setting-input" id="setInterval" type="number" min="1" max="10" value="4">
+    </div>
+  </div>
+
+  <!-- 浏览器通知权限提示条 -->
+  <div class="notify-hint" id="notifyHint">🔔 点击这里开启桌面通知</div>
+</div>
+
+<script>
+// 用 IIFE（立即执行函数）包裹全部代码，避免污染全局作用域
+(function() {
+
+  // ═══════════════════════════════════════════════
+  // 1. DOM 元素引用
+  // ═══════════════════════════════════════════════
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => document.querySelectorAll(s);
+
+  const timerDisplay = $('#timerDisplay');     // 倒计时数字
+  const modeLabel = $('#modeLabel');           // 当前模式文字（工作/短休/长休）
+  const progressCircle = $('#progressCircle'); // SVG 进度圆环
+  const btnStart = $('#btnStart');             // 开始/暂停按钮
+  const btnReset = $('#btnReset');             // 重置按钮
+  const btnSkip = $('#btnSkip');               // 跳过按钮
+  const taskInput = $('#taskInput');           // 任务输入框
+  const todayCountEl = $('#todayCount');       // 今日番茄数
+  const totalCountEl = $('#totalCount');       // 总计番茄数
+  const historyList = $('#historyList');       // 历史记录列表
+  const tabs = $$('.tab');                     // 三个模式切换标签
+  const settingsPanel = $('#settingsPanel');   // 设置面板
+  const notifyHint = $('#notifyHint');         // 通知权限提示条
+
+  // 圆环周长 = 2 * π * 120（半径120）≈ 753.98
+  // stroke-dashoffset 为 0 时圆环画满，为 753.98 时全部消失
+  const CIRCUMFERENCE = 2 * Math.PI * 120;
+
+  // ═══════════════════════════════════════════════
+  // 2. 数据持久化：设置 和 历史记录
+  // ═══════════════════════════════════════════════
+
+  // 默认设置值
+  const DEFAULT = {
+    work: 25,          // 工作时长（分钟）
+    shortBreak: 5,     // 短休时长
+    longBreak: 15,     // 长休时长
+    longInterval: 4    // 每几个番茄后进入长休
+  };
+
+  // 从 localStorage 读取用户设置
+  function loadSettings() {
+    try {
+      return JSON.parse(localStorage.getItem('pomodoro-settings')) || { ...DEFAULT };
+    } catch (_) { return { ...DEFAULT }; }
+  }
+
+  // 保存设置到 localStorage
+  function saveSettings(s) {
+    localStorage.setItem('pomodoro-settings', JSON.stringify(s));
+  }
+
+  // 从 localStorage 读取今日历史
+  // 如果存储的日期不是今天，则重置今日数据（跨天自动清零）
+  function loadHistory() {
+    try {
+      const data = JSON.parse(localStorage.getItem('pomodoro-history'));
+      if (data && data.date === today()) return data;  // 日期匹配才使用
+    } catch (_) {}
+    // 日期不匹配或数据损坏，返回空记录
+    return {
+      date: today(),
+      items: [],
+      todayCount: 0,
+      totalCount: parseInt(localStorage.getItem('pomodoro-total') || '0')
+    };
+  }
+
+  function saveHistory(h) {
+    localStorage.setItem('pomodoro-history', JSON.stringify(h));
+    localStorage.setItem('pomodoro-total', String(h.totalCount));
+  }
+
+  // 返回今天的日期字符串，格式 YYYY-MM-DD，用于判断是否跨天
+  function today() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  // ── 初始化全局状态 ──
+  let settings = loadSettings();
+  let history = loadHistory();
+
+  let mode = 'work';                        // 当前模式：work / shortBreak / longBreak
+  let timeLeft = settings.work * 60;        // 剩余秒数
+  let totalTime = settings.work * 60;       // 本轮总秒数（用于计算进度百分比）
+  let timerId = null;                       // setInterval 的 ID
+  let running = false;                      // 是否正在运行
+  let sessionPomodoros = 0;                 // 当前连续完成的番茄数（用于判断是否到长休）
+
+  // 将设置值回填到设置面板的输入框
+  $('#setWork').value = settings.work;
+  $('#setShortBreak').value = settings.shortBreak;
+  $('#setLongBreak').value = settings.longBreak;
+  $('#setInterval').value = settings.longInterval;
+
+  // ═══════════════════════════════════════════════
+  // 3. 音效系统（使用 Web Audio API，无需音频文件）
+  // ═══════════════════════════════════════════════
+  let audioCtx = null;
+
+  // 懒加载 AudioContext（浏览器要求用户交互后才能创建）
+  function getAudioCtx() {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    return audioCtx;
+  }
+
+  // 播放和弦提示音（C-E-G-C 上行音阶，用于休息结束）
+  function playChime() {
+    try {
+      const ctx = getAudioCtx();
+      const now = ctx.currentTime;
+
+      // 四个音符频率：C5, E5, G5, C6
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const osc = ctx.createOscillator();   // 振荡器：产生声音波形
+        const gain = ctx.createGain();         // 增益节点：控制音量
+        osc.type = 'sine';                     // 正弦波，音色柔和
+        osc.frequency.value = freq;            // 设置音高
+        gain.gain.setValueAtTime(0.3, now + i * 0.15);              // 音符开始时的音量
+        gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.15 + 0.4); // 渐弱到几乎无声
+        osc.connect(gain);                     // 振荡器 → 增益
+        gain.connect(ctx.destination);         // 增益 → 扬声器
+        osc.start(now + i * 0.15);             // 每个音符延迟 0.15 秒依次响起
+        osc.stop(now + i * 0.15 + 0.4);        // 每个音符持续 0.4 秒
+      });
+    } catch (_) {}  // 如果浏览器不支持则静默失败
+  }
+
+  // 播放闹钟提示音（短促的三声"嘀嘀嘀"，用于工作结束）
+  function playAlarm() {
+    try {
+      const ctx = getAudioCtx();
+      const now = ctx.currentTime;
+      for (let i = 0; i < 3; i++) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';                   // 方波，音色更尖锐醒耳
+        osc.frequency.value = 880;             // A5 音高
+        gain.gain.setValueAtTime(0.15, now + i * 0.3);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + i * 0.3 + 0.25);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.3);
+        osc.stop(now + i * 0.3 + 0.25);
+      }
+    } catch (_) {}
+  }
+
+  // ═══════════════════════════════════════════════
+  // 4. 浏览器桌面通知
+  // ═══════════════════════════════════════════════
+
+  // 请求通知权限
+  function requestNotification() {
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().then(() => {
+        if (Notification.permission === 'granted') notifyHint.classList.remove('show');
+      });
+    }
+  }
+
+  // 发送桌面通知
+  function notify(title, body) {
+    if (Notification.permission === 'granted') {
+      new Notification(title, { body, icon: '🍅' });
+    }
+  }
+
+  // 首次访问时显示权限提示
+  if (Notification.permission === 'default') {
+    notifyHint.classList.add('show');
+  }
+
+  notifyHint.addEventListener('click', requestNotification);
+
+  // ═══════════════════════════════════════════════
+  // 5. 界面更新函数
+  // ═══════════════════════════════════════════════
+
+  // 将秒数格式化为 MM:SS 字符串
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  // 更新倒计时数字、进度环、浏览器标签页标题
+  function updateDisplay() {
+    timerDisplay.textContent = formatTime(timeLeft);
+    // 进度 = 剩余时间 / 总时间，乘以周长得到 dashoffset
+    const progress = timeLeft / totalTime;
+    progressCircle.style.strokeDashoffset = CIRCUMFERENCE * (1 - progress);
+    // 标签页标题也显示倒计时，方便最小化时查看
+    document.title = `${formatTime(timeLeft)} - ${modeLabel.textContent} | 番茄钟`;
+  }
+
+  // 根据当前模式更新 UI 配色
+  // 工作 = 红色 #e94560，短休 = 绿色 #4ecca3，长休 = 青色 #4ecdc4
+  function updateModeUI() {
+    // 更新标签栏高亮
+    tabs.forEach(t => t.classList.remove('active'));
+    const activeTab = document.querySelector(`[data-mode="${mode}"]`);
+    if (activeTab) activeTab.classList.add('active');
+
+    // 更新圆环中央的模式文字
+    modeLabel.textContent = mode === 'work' ? '工作' : mode === 'shortBreak' ? '短休' : '长休';
+
+    // 根据模式切换整套配色
+    // 工作 = 桃橙色（图片主色调）, 短休 = 柔和绿, 长休 = 青绿色
+    const color = mode === 'work' ? '#FEAE71' : mode === 'shortBreak' ? '#7BC8A4' : '#5FB8B2';
+    progressCircle.style.stroke = color;
+    btnStart.style.background = running ? '#FFE8DA' : color;
+    btnReset.style.borderColor = color;
+    btnReset.style.color = color;
+    btnSkip.style.borderColor = color;
+    btnSkip.style.color = color;
+    document.querySelector('h1').style.color = color;
+    $$('.stat-value').forEach(el => el.style.color = color);
+  }
+
+  // ═══════════════════════════════════════════════
+  // 6. 计时器核心逻辑
+  // ═══════════════════════════════════════════════
+
+  // 开始计时：每秒减 1，到 0 时触发 onTimerEnd
+  function startTimer() {
+    if (running) return;  // 防止重复启动
+    running = true;
+    btnStart.textContent = '⏸';       // 按钮图标变为暂停
+    btnStart.classList.add('paused');
+
+    // 首次启动时顺便请求通知权限
+    if (Notification.permission === 'default') requestNotification();
+
+    timerId = setInterval(() => {
+      timeLeft--;
+      updateDisplay();
+
+      // 倒计时归零
+      if (timeLeft <= 0) {
+        clearInterval(timerId);
+        timerId = null;
+        running = false;
+        btnStart.textContent = '▶';
+        btnStart.classList.remove('paused');
+        onTimerEnd();  // 触发计时结束逻辑
+      }
+    }, 1000);  // 每 1000 毫秒（1 秒）执行一次
+  }
+
+  // 暂停计时
+  function pauseTimer() {
+    if (!running) return;
+    clearInterval(timerId);
+    timerId = null;
+    running = false;
+    btnStart.textContent = '▶';
+    btnStart.classList.remove('paused');
+  }
+
+  // 重置计时器：回到当前模式的总时长，不改变模式
+  function resetTimer() {
+    if (running) {
+      clearInterval(timerId);
+      timerId = null;
+      running = false;
+      btnStart.textContent = '▶';
+      btnStart.classList.remove('paused');
+    }
+    timeLeft = totalTime;         // 恢复到满额时间
+    updateDisplay();
+  }
+
+  // 切换到指定模式，停止当前计时，重置为该模式的总时长
+  function switchMode(newMode) {
+    // 先停掉当前计时
+    if (running) {
+      clearInterval(timerId);
+      timerId = null;
+      running = false;
+      btnStart.textContent = '▶';
+      btnStart.classList.remove('paused');
+    }
+
+    mode = newMode;
+    // 根据模式设置不同的总时长（从设置中读取）
+    if (mode === 'work') {
+      timeLeft = settings.work * 60;
+      totalTime = settings.work * 60;
+    } else if (mode === 'shortBreak') {
+      timeLeft = settings.shortBreak * 60;
+      totalTime = settings.shortBreak * 60;
+    } else {
+      timeLeft = settings.longBreak * 60;
+      totalTime = settings.longBreak * 60;
+    }
+    updateModeUI();    // 刷新配色和标签
+    updateDisplay();   // 刷新倒计时显示
+  }
+
+  // 计时结束的处理：记录番茄、播放声音、自动切换模式并自动开始
+  function onTimerEnd() {
+    timeLeft = 0;
+    updateDisplay();
+
+    if (mode === 'work') {
+      // ── 工作阶段结束 ──
+      playAlarm();                                                      // 播放闹钟声
+      notify('🍅 番茄钟', '工作时间结束！休息一下吧~');                // 桌面通知
+
+      sessionPomodoros++;                                               // 连续番茄数 +1
+      addPomodoroRecord();                                              // 记入历史
+
+      // 判断下一个是长休还是短休
+      // 每完成 longInterval 个番茄进入一次长休
+      if (sessionPomodoros % settings.longInterval === 0) {
+        switchMode('longBreak');
+        playAlarm();                                                    // 长休再响一次提示
+      } else {
+        switchMode('shortBreak');
+        playChime();                                                    // 短休用柔和提示音
+      }
+      // 800ms 后自动开始休息计时（给用户一点反应时间）
+      setTimeout(() => { if (!running) startTimer(); }, 800);
+    } else {
+      // ── 休息阶段结束 ──
+      playChime();                                                      // 柔和提示
+      notify('🍅 休息结束', '准备开始下一个番茄吧！');                 // 桌面通知
+      switchMode('work');                                               // 切换到工作模式
+      // 800ms 后自动开始工作计时
+      setTimeout(() => { if (!running) startTimer(); }, 800);
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  // 7. 历史记录和统计
+  // ═══════════════════════════════════════════════
+
+  // 新增一条番茄完成记录
+  function addPomodoroRecord() {
+    const task = taskInput.value.trim() || '未命名任务';                 // 任务名，空则默认
+    const now = new Date();
+    const timeStr = now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+
+    history.items.unshift({ task, time: timeStr });                      // 插入到列表最前面
+    history.todayCount++;
+    history.totalCount++;
+    saveHistory(history);
+    renderHistory();   // 刷新列表显示
+    renderStats();     // 刷新统计数字
+  }
+
+  // 渲染历史记录列表
+  function renderHistory() {
+    if (history.items.length === 0) {
+      historyList.innerHTML = '<li class="history-item" style="color:#666;">还没有完成的番茄</li>';
+    } else {
+      historyList.innerHTML = history.items.map(item =>
+        `<li class="history-item"><span class="check">✅</span>${escapeHtml(item.task)}<span class="time">${item.time}</span></li>`
+      ).join('');
+    }
+  }
+
+  // 防止 XSS：将用户输入中的 HTML 特殊字符转义
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;    // 通过 textContent 赋值会自动转义
+    return div.innerHTML;
+  }
+
+  // 渲染统计数字
+  function renderStats() {
+    todayCountEl.textContent = history.todayCount;
+    totalCountEl.textContent = history.totalCount;
+  }
+
+  // ═══════════════════════════════════════════════
+  // 8. 设置面板
+  // ═══════════════════════════════════════════════
+
+  // 设置面板中任何一个输入框的值改变时触发
+  function onSettingsChange() {
+    // 读取四个输入框的值，无效值则用默认值兜底
+    settings.work = parseInt($('#setWork').value) || 25;
+    settings.shortBreak = parseInt($('#setShortBreak').value) || 5;
+    settings.longBreak = parseInt($('#setLongBreak').value) || 15;
+    settings.longInterval = parseInt($('#setInterval').value) || 4;
+    saveSettings(settings);
+
+    // 仅在计时器未运行时立即应用新设置到当前倒计时
+    if (!running) {
+      if (mode === 'work') {
+        timeLeft = settings.work * 60;
+        totalTime = settings.work * 60;
+      } else if (mode === 'shortBreak') {
+        timeLeft = settings.shortBreak * 60;
+        totalTime = settings.shortBreak * 60;
+      } else {
+        timeLeft = settings.longBreak * 60;
+        totalTime = settings.longBreak * 60;
+      }
+      updateDisplay();
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  // 9. 事件绑定
+  // ═══════════════════════════════════════════════
+
+  // 开始/暂停按钮：根据当前状态切换
+  btnStart.addEventListener('click', () => {
+    if (running) pauseTimer(); else startTimer();
+  });
+
+  // 重置按钮：回到当前模式的总时长
+  btnReset.addEventListener('click', resetTimer);
+
+  // 跳过按钮：跳过当前阶段
+  btnSkip.addEventListener('click', () => {
+    // 如果正在工作中跳过，仍然计入一个完成的番茄
+    if (mode === 'work' && running) {
+      addPomodoroRecord();
+    }
+    pauseTimer();
+    if (mode === 'work') {
+      sessionPomodoros++;
+      // 判断下一个是长休还是短休
+      if (sessionPomodoros % settings.longInterval === 0) {
+        switchMode('longBreak');
+      } else {
+        switchMode('shortBreak');
+      }
+    } else {
+      switchMode('work');
+    }
+  });
+
+  // 三个模式标签的点击事件
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      switchMode(tab.dataset.mode);  // 读取 data-mode 属性
+    });
+  });
+
+  // ── 重置/跳过按钮的悬停颜色变化（JS 实现，因为颜色随模式动态变化） ──
+  btnReset.addEventListener('mouseenter', () => {
+    btnReset.style.background = mode === 'work' ? '#FEAE71' : mode === 'shortBreak' ? '#7BC8A4' : '#5FB8B2';
+    btnReset.style.color = '#fff';
+  });
+  btnReset.addEventListener('mouseleave', () => {
+    btnReset.style.background = 'transparent';
+    const color = mode === 'work' ? '#FEAE71' : mode === 'shortBreak' ? '#7BC8A4' : '#5FB8B2';
+    btnReset.style.color = color;
+  });
+
+  btnSkip.addEventListener('mouseenter', () => {
+    btnSkip.style.background = mode === 'work' ? '#FEAE71' : mode === 'shortBreak' ? '#7BC8A4' : '#5FB8B2';
+    btnSkip.style.color = '#fff';
+  });
+  btnSkip.addEventListener('mouseleave', () => {
+    btnSkip.style.background = 'transparent';
+    const color = mode === 'work' ? '#FEAE71' : mode === 'shortBreak' ? '#7BC8A4' : '#5FB8B2';
+    btnSkip.style.color = color;
+  });
+
+  // 设置齿轮按钮：展开/收起设置面板
+  $('#btnSettings').addEventListener('click', () => {
+    settingsPanel.classList.toggle('show');
+  });
+
+  // 四个设置输入框的 change 事件
+  ['#setWork', '#setShortBreak', '#setLongBreak', '#setInterval'].forEach(id => {
+    $(id).addEventListener('change', onSettingsChange);
+  });
+
+  // ── 键盘快捷键 ──
+  // 空格：开始/暂停
+  // R 键：重置
+  // S 键：跳过
+  document.addEventListener('keydown', (e) => {
+    // 如果正在输入框中打字，不触发快捷键
+    if (e.target.tagName === 'INPUT') return;
+
+    if (e.code === 'Space') {
+      e.preventDefault();  // 阻止空格默认的页面滚动行为
+      if (running) pauseTimer(); else startTimer();
+    } else if (e.code === 'KeyR') {
+      resetTimer();
+    } else if (e.code === 'KeyS') {
+      if (running) pauseTimer();
+      else if (mode === 'work') {
+        sessionPomodoros++;
+        if (sessionPomodoros % settings.longInterval === 0) switchMode('longBreak');
+        else switchMode('shortBreak');
+      } else {
+        switchMode('work');
+      }
+    }
+  });
+
+  // ═══════════════════════════════════════════════
+  // 10. 初始化：渲染界面
+  // ═══════════════════════════════════════════════
+  updateModeUI();
+  updateDisplay();
+  renderHistory();
+  renderStats();
+
+})();  // IIFE 结束
+</script>
+</body>
+</html>
